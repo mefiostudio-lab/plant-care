@@ -396,7 +396,7 @@ const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const today=()=>iso(new Date());
 const add=(s,n)=>{const[y,m,d]=s.split('-').map(Number);return iso(new Date(y,m-1,d+n))};
 const diff=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
-const nice=s=>{const n=diff(today(),s);if(n===0)return'Today';if(n===1)return'Tomorrow';if(n<0)return`${-n} day${n===-1?'':'s'} overdue`;const d=new Date(s+'T12:00');return d.toLocaleDateString(LOC(),{weekday:'short',day:'numeric',month:LOC().startsWith('sk')?'long':'short',...(n>300?{year:'numeric'}:{})})};
+const nice=s=>{const n=diff(today(),s);if(n===0)return'Today';if(n===1)return'Tomorrow';if(n<0)return`${-n} day${n===-1?'':'s'} overdue`;const d=new Date(s+'T12:00');return d.toLocaleDateString(LOC(),LOC().startsWith('sk')?{day:'numeric',month:'long',...(n>300?{year:'numeric'}:{})}:{weekday:'short',day:'numeric',month:'short',...(n>300?{year:'numeric'}:{})})};
 const CFG=window.PC_CFG||{};
 const LOC=()=>CFG.locale?CFG.locale():'en-GB';
 const LN=()=>CFG.langNote?'\n'+CFG.langNote():'';
@@ -648,7 +648,7 @@ ${toolsOk?`- Keep the app up to date with the tools: complete_job when they've d
 const pkey=l=>`${l.assetId}|${l.ts||0}`;
 const photosOf=pid=>S.logs.filter(l=>l.plantId===pid&&l.assetId).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
 const blob=id=>window.PC_BLOB?window.PC_BLOB(id):'/_blob/'+encodeURIComponent(id);
-const fdate=s=>new Date(s+'T12:00').toLocaleDateString(LOC(),{day:'numeric',month:'short',year:'numeric'});
+const fdate=s=>new Date(s+'T12:00').toLocaleDateString(LOC(),{day:'numeric',month:LOC().startsWith('sk')?'long':'short',year:'numeric'});
 const apart=(a,b)=>{const n=Math.abs(diff(a,b));return n===0?'same day':n<14?`${n} day${n>1?'s':''} apart`:n<62?`${Math.round(n/7)} weeks apart`:n<730?`${Math.round(n/30.4)} months apart`:`${(n/365).toFixed(1)} years apart`};
 function strip(pid){const ph=photosOf(pid);if(!ph.length)return '<div class="card m">No photos yet. Add one below to start the timeline.</div>';
   return `<div class="strip" aria-label="Photos oldest to newest">${ph.map(l=>`<figure><a href="${blob(l.assetId)}" target="_blank" rel="noopener"><img src="${blob(l.assetId)}" alt="${esc(plantName(pid))}, ${esc(fdate(l.date))}" loading="lazy"></a><figcaption>${esc(fdate(l.date))}${l.kind==='diagnosis'?' · check':''}</figcaption></figure>`).join('')}</div>`}
