@@ -171,10 +171,33 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const bump=()=>{const s=store['settings/main']||{};db.doc('settings/main').set({...s,bump:Date.now()})};
 let aiMsg='';
 
+let trBusy=false,trMsg='';
+const TRF={plants:['name','species','room','status','light','water','feed','notes'],tasks:['title','note'],logs:['text','summary','q','a']};
+async function translateData(){
+  if(trBusy)return;if(!ai().key){trMsg='Najprv nižšie nastav umelú inteligenciu (kľúč), potom to skús znova.';bump();return}
+  trBusy=true;trMsg='Zbieram texty…';bump();
+  const keys=Object.keys(store),jobs=[];const uniq=new Map();
+  const want=v=>typeof v==='string'&&v.trim().length>1&&/[A-Za-z]{3}/.test(v)&&!/[áäčďéíĺľňóôŕšťúýž]/i.test(v);
+  for(const k of keys){const col=k.split('/')[0],d=store[k];
+    if(TRF[col])for(const f of TRF[col]){if(want(d[f])){uniq.set(d[f],null);jobs.push([k,f])}}
+    if(col==='chats'&&Array.isArray(d.turns))d.turns.forEach((t,i)=>{if(want(t.content)){uniq.set(t.content,null);jobs.push([k,'turn',i])}})}
+  const list=[...uniq.keys()];if(!list.length){trBusy=false;trMsg='Všetko je už po slovensky.';bump();return}
+  const chunks=[];let cur=[],len=0;for(const t of list){if(cur.length&&(len+t.length>5000||cur.length>=35)){chunks.push(cur);cur=[];len=0}cur.push(t);len+=t.length}if(cur.length)chunks.push(cur);
+  let done=0,failed=0;
+  for(const ch of chunks){
+    trMsg=`Prekladám… ${done} z ${list.length}`;bump();
+    try{const r=await sample.json(`Translate each English text below from a home plant-care app into natural, simple Slovak. Address the reader informally (ty) where the text gives instructions. Keep Latin plant names, numbers, units, °C and meter readings exactly as they are. Use common Slovak names for plants (e.g. Christmas tree = vianočný stromček, Boston fern = papraď, cheese plant = monstera, bird of paradise = strelícia, cabbage palm = kordylína, star jasmine = jazmín (trachelosperm), forget-me-nots = nezábudky). Reply with only a JSON array of strings: exactly ${ch.length} items, same order.\n\n${JSON.stringify(ch)}`);
+      if(!Array.isArray(r)||r.length!==ch.length)throw 0;ch.forEach((t,i)=>{if(typeof r[i]==='string'&&r[i].trim())uniq.set(t,r[i])})}
+    catch(e){failed+=ch.length;if(e&&(e.code==='not_granted'||e.code==='rate_limited'))break}
+    done+=ch.length}
+  let n=0;for(const[k,f,i]of jobs){const d=store[k];if(!d)continue;if(f==='turn'){const t=d.turns[i],v=uniq.get(t.content);if(v){t.content=v;n++}}else{const v=uniq.get(d[f]);if(v){d[f]=v;n++}}}
+  save();trBusy=false;trMsg=failed?`Preložených ${n} textov. ${failed} sa nepodarilo, ťukni znova a doplní sa zvyšok.`:`Hotovo: preložených ${n} textov.`;bump();
+}
 function settingsView(){
   const c=ai(),s=store['settings/main']||{},prov=c.provider||'gemini',ms=c.models||[];
   const L=lang();
-  return `<h2>Jazyk · Language</h2><div class="card"><label for="lang">Jazyk aplikácie · App language</label><select id="lang"><option value="sk"${L==='sk'?' selected':''}>Slovenčina</option><option value="en"${L==='en'?' selected':''}>English</option></select><p class="m">${L==='sk'?'Odpovede umelej inteligencie budú tiež po slovensky.':'AI answers will be in English too.'}</p></div>
+  return `<h2>Jazyk · Language</h2><div class="card"><label for="lang">Jazyk aplikácie · App language</label><select id="lang"><option value="sk"${L==='sk'?' selected':''}>Slovenčina</option><option value="en"${L==='en'?' selected':''}>English</option></select><p class="m">${L==='sk'?'Odpovede umelej inteligencie budú tiež po slovensky.':'AI answers will be in English too.'}</p>
+  ${L==='sk'?`<p class="m">Názvy rastlín, poznámky a úlohy, ktoré si zadala ty alebo ktoré prišli zo zálohy, ostávajú v pôvodnom jazyku. Toto tlačidlo ich preloží pomocou tvojej umelej inteligencie.</p><p><button class="pri" data-act="trdata" ${trBusy?'disabled':''}>${trBusy?'Prekladám…':'Preložiť moje rastliny do slovenčiny'}</button></p>`:''}${trMsg?`<p class="m" role="status">${esc(trMsg)}</p>`:''}</div>
   <h2>Your AI</h2><form id="aiform" class="card"><p class="m">Photo checks, questions and comparisons use your own AI account. Your key is kept only on this phone.</p>
   <label for="ai-p">Which AI?</label><select id="ai-p"><option value="gemini"${prov==='gemini'?' selected':''}>Gemini (Google), has a free allowance</option><option value="claude"${prov==='claude'?' selected':''}>Claude (Anthropic), pay as you go</option></select>
   <label for="ai-k">API key</label><input id="ai-k" type="password" autocomplete="off" spellcheck="false" placeholder="${c.key?'Saved. Paste a new key to replace it':'Paste your key here'}">
@@ -201,6 +224,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
   if(a==='ics'){e.preventDefault();const r=buildIcs();if(!r.days){toast('No jobs in the next few weeks to add.');return}download('plant-care.ics',r.text,'text/calendar');toast(`Calendar file with ${r.days} days of jobs downloaded. Open it to add them.`)}
+  else if(a==='trdata'){e.preventDefault();translateData()}
   else if(a==='aiforget'){e.preventDefault();setAi({provider:ai().provider});aiMsg='Key removed from this phone.';bump()}
   else if(a==='backup'){e.preventDefault();(async()=>{const photos={};try{const keys=await tx('readonly',s=>s.getAllKeys());for(const k of keys){const bl=await tx('readonly',s=>s.get(k));if(bl)photos[k]={type:bl.type,data:await b64(bl)}}}catch(er){}
     download(`plant-care-backup-${iso(new Date())}.json`,JSON.stringify({app:'plant-care',v:1,data:store,photos}),'application/json');toast('Backup downloaded.')})()}
@@ -284,6 +308,7 @@ ol.steps{padding-left:1.4em}ol.steps li{margin:8px 0}
 .bub{border-radius:14px;padding:10px 14px;margin:8px 0;white-space:pre-wrap}.bub.q{background:var(--soft);margin-left:15%}.bub.a{background:var(--card);border:1px solid var(--line);margin-right:8%}
 .qp{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.btn.pri{background:var(--leaf);color:light-dark(#fff,#0e1611);border-color:transparent}
 .strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 10px}.strip figure{flex:none;width:132px;margin:0;scroll-snap-align:start}.strip img{width:132px;height:176px;object-fit:cover;border-radius:10px;display:block}.strip figcaption{font-size:13px;color:var(--mute);margin-top:4px}
 .cmp{position:relative;aspect-ratio:3/4;max-height:70vh;margin:0 auto;border-radius:14px;overflow:hidden;background:var(--soft)}.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cmp .top{clip-path:inset(0 calc(100% - var(--p)) 0 0)}.cmp .bar{position:absolute;top:0;bottom:0;left:var(--p);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 6px #0006}
 .cmp .lb{position:absolute;top:10px;background:#000a;color:#fff;font-size:13px;padding:3px 8px;border-radius:6px}.cmp .l{left:10px}.cmp .r{right:10px}
@@ -338,7 +363,7 @@ const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const today=()=>iso(new Date());
 const add=(s,n)=>{const[y,m,d]=s.split('-').map(Number);return iso(new Date(y,m-1,d+n))};
 const diff=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
-const nice=s=>{const n=diff(today(),s);if(n===0)return'Today';if(n===1)return'Tomorrow';if(n<0)return`${-n} day${n===-1?'':'s'} overdue`;const d=new Date(s+'T12:00');return d.toLocaleDateString(LOC(),{weekday:'short',day:'numeric',month:'short',...(n>300?{year:'numeric'}:{})})};
+const nice=s=>{const n=diff(today(),s);if(n===0)return'Today';if(n===1)return'Tomorrow';if(n<0)return`${-n} day${n===-1?'':'s'} overdue`;const d=new Date(s+'T12:00');return d.toLocaleDateString(LOC(),{weekday:'short',day:'numeric',month:LOC().startsWith('sk')?'long':'short',...(n>300?{year:'numeric'}:{})})};
 const CFG=window.PC_CFG||{};
 const LOC=()=>CFG.locale?CFG.locale():'en-GB';
 const LN=()=>CFG.langNote?'\n'+CFG.langNote():'';
