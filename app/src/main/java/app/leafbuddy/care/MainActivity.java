@@ -1,4 +1,4 @@
-package app.plantcare;
+package app.leafbuddy.care;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -18,9 +18,15 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
@@ -33,13 +39,45 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> pending;
     private Uri cameraUri;
+    private String insetJs = "";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFFF3F6F1);
         web = new WebView(this);
-        setContentView(web);
+        web.setBackgroundColor(0xFFF3F6F1);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        boolean night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        androidx.core.view.WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(!night);
+        if (night) { root.setBackgroundColor(0xFF0E1611); web.setBackgroundColor(0xFF0E1611); }
+
+        // Draw edge to edge (required from Android 15) and tell the page how much room the system bars take.
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            boolean kb = insets.isVisible(WindowInsetsCompat.Type.ime());
+            int imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            v.setPadding(0, 0, 0, kb ? imeBottom : 0);
+            float d = getResources().getDisplayMetrics().density;
+            insetJs = "(function(){var s=document.documentElement.style;"
+                    + "s.setProperty('--it','" + Math.round(bars.top / d) + "px');"
+                    + "s.setProperty('--ib','" + (kb ? 0 : Math.round(bars.bottom / d)) + "px');"
+                    + "s.setProperty('--il','" + Math.round(bars.left / d) + "px');"
+                    + "s.setProperty('--ir','" + Math.round(bars.right / d) + "px');})()";
+            web.evaluateJavascript(insetJs, null);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBackOrClose);
+        }
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -48,7 +86,6 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
         s.setMediaPlaybackRequiresUserGesture(true);
 
@@ -58,6 +95,11 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 return loader.shouldInterceptRequest(req.getUrl());
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!insetJs.isEmpty()) view.evaluateJavascript(insetJs, null);
             }
 
             @Override
@@ -129,10 +171,15 @@ public class MainActivity extends Activity {
         web.saveState(out);
     }
 
-    @Override
-    public void onBackPressed() {
+    private void goBackOrClose() {
         if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        else finish();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        goBackOrClose();
     }
 
     /** Lets the page save backups and calendar files to Downloads. */
