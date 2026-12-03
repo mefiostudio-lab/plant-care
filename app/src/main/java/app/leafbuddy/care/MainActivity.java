@@ -53,9 +53,9 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
         boolean night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        androidx.core.view.WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        bars.setAppearanceLightStatusBars(false);
-        bars.setAppearanceLightNavigationBars(!night);
+        androidx.core.view.WindowInsetsControllerCompat barCtl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        barCtl.setAppearanceLightStatusBars(false);
+        barCtl.setAppearanceLightNavigationBars(!night);
         if (night) { root.setBackgroundColor(0xFF0E1611); web.setBackgroundColor(0xFF0E1611); }
 
         // Draw edge to edge (required from Android 15) and tell the page how much room the system bars take.
