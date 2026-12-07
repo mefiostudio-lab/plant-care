@@ -121,8 +121,11 @@ public class MainActivity extends Activity {
                 Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
                 pick.addCategory(Intent.CATEGORY_OPENABLE);
                 String[] types = params.getAcceptTypes();
-                boolean json = types != null && types.length > 0 && types[0].contains("json");
+                // Anything that is not purely an image request (backups: .json/.txt, or no filter) opens the general file picker.
+                boolean json = false;
+                if (types != null) for (String t : types) if (t != null && !t.trim().isEmpty() && !t.trim().startsWith("image")) json = true;
                 pick.setType(json ? "*/*" : "image/*");
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 Intent chooser = Intent.createChooser(pick, json ? "Backup" : "Photo");
                 if (!json) {
                     try {
@@ -158,7 +161,11 @@ public class MainActivity extends Activity {
         if (req != PICK || pending == null) return;
         Uri[] result = null;
         if (res == RESULT_OK) {
-            if (data != null && data.getData() != null) result = new Uri[]{data.getData()};
+            if (data != null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                int n = Math.min(data.getClipData().getItemCount(), 10);
+                result = new Uri[n];
+                for (int i = 0; i < n; i++) result[i] = data.getClipData().getItemAt(i).getUri();
+            } else if (data != null && data.getData() != null) result = new Uri[]{data.getData()};
             else if (cameraUri != null) result = new Uri[]{cameraUri};
         }
         pending.onReceiveValue(result);
